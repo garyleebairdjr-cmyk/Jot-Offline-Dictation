@@ -567,7 +567,7 @@ def main():
     p.add_argument("--stop", action="store_true", help="stop a Jot running in the background, then exit")
     p.add_argument("--list-devices", action="store_true", help="list microphones and exit")
     p.add_argument("--pause", type=float, default=1.5, help="seconds of silence that start a new line (default 1.5)")
-    p.add_argument("--rollover", type=int, default=60, help="start a new file every N minutes; 0 = one file per session (default 60)")
+    p.add_argument("--rollover", type=int, default=60, help="start a new file every N minutes, e.g. 2 for short files an AI tool can pick up during a long lecture; 0 = one file per session (default 60)")
     p.add_argument("--model", help="Vosk model folder (default: models/vosk next to this script)")
     p.add_argument("--punct", help="punctuation model folder (default: models/punct next to this script)")
     p.add_argument("--no-punct", action="store_true", help="write the recognizer's words as they are")

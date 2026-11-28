@@ -165,7 +165,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun cycleRollover() {
-        val options = listOf(15, 30, 60, 120, 0)
+        val options = listOf(2, 15, 30, 60, 120, 0) // 2 min: short files an AI tool can pick up during a long lecture
         val i = options.indexOf(prefs.rolloverMinutes)
         prefs.rolloverMinutes = options[(i + 1) % options.size]
         renderSettings()

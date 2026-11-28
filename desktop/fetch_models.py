@@ -5,6 +5,7 @@ Downloads the offline models Jot needs into desktop/models. Run once; after that
     python fetch_models.py                 # small English speech model (40 MB) + punctuation (7.5 MB)
     python fetch_models.py --large         # more accurate speech model (128 MB, needs ~2 GB RAM)
     python fetch_models.py --model vosk-model-fr-0.22   # another language, see https://alphacephei.com/vosk/models
+    python fetch_models.py --whisper base.en  # only the optional Whisper model for retranscribe.py
 """
 import argparse
 import hashlib
@@ -73,14 +74,30 @@ def fetch_punct(work):
     print(f"Punctuation model installed in {dest}")
 
 
+def fetch_whisper(name):
+    try:
+        from faster_whisper import download_model
+    except ImportError:
+        sys.exit("Install Whisper support first: pip install -r requirements-whisper.txt")
+    dest = MODELS / f"whisper-{name}"
+    print(f"Downloading Whisper {name} ...", flush=True)
+    download_model(name, output_dir=str(dest))
+    print(f"Whisper model installed in {dest}")
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--large", action="store_true", help="use vosk-model-en-us-0.22-lgraph (more accurate)")
     p.add_argument("--model", help="any Vosk model name from https://alphacephei.com/vosk/models")
     p.add_argument("--no-punct", action="store_true", help="skip the punctuation model (English only)")
+    p.add_argument("--whisper", metavar="NAME", help="also fetch a Whisper model (tiny.en, base.en, small.en) for retranscribe.py")
     a = p.parse_args()
-    name = a.model or ("vosk-model-en-us-0.22-lgraph" if a.large else "vosk-model-small-en-us-0.15")
     MODELS.mkdir(exist_ok=True)
+    if a.whisper:
+        fetch_whisper(a.whisper)
+        if not (a.large or a.model):
+            return
+    name = a.model or ("vosk-model-en-us-0.22-lgraph" if a.large else "vosk-model-small-en-us-0.15")
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
         fetch_vosk(name, work)

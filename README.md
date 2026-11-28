@@ -42,8 +42,8 @@ notification, and controls that work without opening the app or with the phone i
 
 ### On an Android phone
 
-1. **Install Jot.** Build the APK as described in [Build from source](#build-from-source) and install
-   it. The speech model is inside the app, so the phone never downloads anything.
+1. **Install Jot** (see [Install the APK](#install-the-apk) below). The speech model is inside the
+   app, so the phone never downloads anything.
 2. **Open Jot once.** It asks where to save notes. Pick **Documents/Jot (recommended)**: notes stay
    there even if Jot is uninstalled, and file managers and sync apps can see them. Allow the
    microphone when asked.
@@ -57,7 +57,25 @@ notification, and controls that work without opening the app or with the phone i
    better: on a desk in front of you works well; deep in a bag doesn't.
 6. **Stop Jot** afterwards the same way. Your transcript is in `Documents/Jot/`.
 
-**Settings on the main screen:**
+#### Install the APK
+
+1. On the phone, open the [latest release](https://github.com/garyleebairdjr-cmyk/Jot-Offline-Dictation/releases/latest)
+   and download `Jot-1.1.apk` (81 MB). This is the only step that needs internet.
+2. Optional, to make sure the file is genuine: download `Jot-1.1.apk.sha256` too and compare on a
+   computer, with `sha256sum -c Jot-1.1.apk.sha256` (Linux) or `certutil -hashfile Jot-1.1.apk SHA256`
+   (Windows). The APK is signed with Jot's release certificate, SHA-256 fingerprint
+   `66:e5:ae:11:8c:6b:47:c3:91:a4:ea:30:c1:06:b7:dc:b6:69:c1:be:f4:88:72:fc:8f:d4:d0:a2:1f:9a:0b:6c`
+   (check with `apksigner verify --print-certs Jot-1.1.apk`).
+3. Open the downloaded file. Android asks you to allow installing apps from your browser or file
+   manager ("Install unknown apps"); allow it for that app, then tap **Install**.
+4. Open Jot and continue with step 2 below.
+
+Jot needs Android 10 or newer. If you built and installed Jot yourself before, uninstall that copy
+first (Android won't replace an app signed with a different key). Uninstalling deletes notes kept in
+the app folder, so move them to Documents/Jot first with **Choose save folder**. Notes already in
+Documents/Jot are kept.
+
+#### Settings on the main screen
 
 | Setting | What it does |
 |---|---|
@@ -65,7 +83,7 @@ notification, and controls that work without opening the app or with the phone i
 | Buzz on start / stop | Confirms by vibration without looking at the screen. |
 | Add punctuation and capitals | On by default. Off writes the recognizer's plain lower-case words. |
 | New line after a pause of | How long a silence starts a new line (default 1.5 s). Raise it if you pause mid-sentence a lot. |
-| New file every | Splits long sessions into files (default 60 minutes). |
+| New file every | Splits long sessions into files: 2, 15, 30, 60 (default) or 120 minutes, or one file per session. **2 min** suits long lectures and meetings when another app or AI tool should pick up the notes while the session is still going. |
 | Choose save folder | Documents/Jot, any folder you pick, or the app's private folder. |
 | Import speech model (.zip) | Use another language or a larger model (see [Other languages](#other-languages-and-larger-models)). |
 
@@ -115,8 +133,27 @@ Stopping this way finishes the current line and closes the file properly.
 python jot.py --wav lecture.wav --fast
 ```
 
+Short files during a long lecture, for an AI tool that reads them as they appear: `python jot.py --rollover 2`.
 More options: `python jot.py --help`. The Windows version has been written for Windows but so far
 tested on Linux only. Please [open an issue](../../issues) if anything doesn't work.
+
+#### Optional: higher accuracy for recordings, with Whisper
+
+If you also have an audio recording (a lecture recorded with a voice-recorder app, a meeting
+recording), `retranscribe.py` transcribes it with OpenAI's Whisper speech model, running **offline on
+your computer** through [faster-whisper](https://github.com/SYSTRAN/faster-whisper). It's slower
+than live Jot but more accurate (98.8% vs 97.0% on the test passage), and it reads mp3, m4a, wav and
+most other formats. Live dictation still uses Vosk; this is an extra step for existing recordings.
+The phone app doesn't change and doesn't keep audio.
+
+```bash
+pip install -r requirements-whisper.txt         # once
+python fetch_models.py --whisper base.en         # once: tiny.en (75 MB), base.en (141 MB) or small.en (464 MB)
+python retranscribe.py lecture.mp3               # -> lecture.whisper.txt, times from 00:00:00
+python retranscribe.py lecture.mp3 --start "2026-11-27 14:03"   # times as clock time
+```
+
+On the test laptop, base.en took 4.5 s for 51 s of audio: about 5 minutes per hour of recording.
 
 ## Using your notes with an AI, app or bot
 
@@ -189,13 +226,14 @@ On a 169-word test passage, offline:
 |---|---|---|
 | Phone (Galaxy A16), recorded passage fed directly | 96.4% | 0.15 × real time |
 | Linux laptop, same passage | 97.0% | 0.12 × real time |
+| Linux laptop, Whisper base.en on the same passage (`retranscribe.py`) | 98.8% | 0.09 × real time |
 | Phone, passage played through laptop speakers into the phone's mic | 87–92% | real time |
 
 Expect lower accuracy with distance, echo, background noise, several people talking or unusual
 vocabulary. Put the device near the person speaking. The common mistakes are similar-sounding
-phrases ("attend" for "at ten"). An AI reading the notes usually fixes these from context. A more
-accurate offline engine (Whisper, 98.8% on the same test) has been measured and is the planned next
-step. Full measurements and method: [docs/TESTING.md](docs/TESTING.md).
+phrases ("attend" for "at ten"). An AI reading the notes usually fixes these from context, and for
+recordings the optional Whisper step above gets them right. Full measurements and method:
+[docs/TESTING.md](docs/TESTING.md).
 
 ## Privacy
 
@@ -227,13 +265,17 @@ Requirements: JDK 17+, Android SDK (compileSdk 37). Once, on a computer with int
 ```bash
 scripts/fetch-model.sh                 # small English speech model, ~40 MB download
 scripts/fetch-punctuation.sh           # punctuation library + model, checksums verified
-./gradlew assembleRelease              # -> app/build/outputs/apk/release/app-release.apk (~81 MB)
-adb install -r app/build/outputs/apk/release/app-release.apk
+./gradlew assembleDebug                # -> app/build/outputs/apk/debug/app-debug.apk
+adb install -r app/build/outputs/apk/debug/app-debug.apk
 ./gradlew testDebugUnitTest            # unit tests
 ```
 
-The release build is signed with your local debug key so it installs straight away; use your own
-signing key to distribute it. The finished app needs no internet.
+A release build (`./gradlew assembleRelease`) needs your own signing key. Create one with `keytool`,
+keep it **outside** the repository, and point Gradle at a properties file holding `storeFile`,
+`storePassword`, `keyAlias` and `keyPassword` by adding
+`jotSigningProperties=/path/to/keystore.properties` to `~/.gradle/gradle.properties`. Without it the
+release build stops with an error rather than sign with a development key. The finished app needs
+no internet.
 
 ### Other languages and larger models
 
@@ -251,7 +293,7 @@ desktop).
 | Path | What |
 |---|---|
 | `app/` | Android app (Kotlin, no third-party UI libraries) |
-| `desktop/` | Windows/Linux version (`jot.py`), model fetcher, launchers, tests |
+| `desktop/` | Windows/Linux version (`jot.py`), optional Whisper step (`retranscribe.py`), model fetcher, launchers, tests |
 | `scripts/` | Model download scripts for the Android build |
 | `docs/TESTING.md` | How lines are built, test method and results, code map |
 
@@ -268,5 +310,6 @@ Please don't include real transcripts of other people in issues.
 ## Licence
 
 Jot is released under the [MIT licence](LICENSE). It uses [Vosk](https://github.com/alphacep/vosk-api)
-and [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (both Apache 2.0). The speech and
+and [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (both Apache 2.0), and optionally
+[faster-whisper](https://github.com/SYSTRAN/faster-whisper) (MIT) with OpenAI's Whisper models (MIT). The speech and
 punctuation models are downloaded separately and keep their own licences.

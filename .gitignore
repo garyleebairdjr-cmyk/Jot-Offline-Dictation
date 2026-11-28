@@ -10,3 +10,8 @@ app/src/main/assets/model/
 # Punctuation library and model, fetched with scripts/fetch-punctuation.sh
 app/libs/*.aar
 app/src/main/assets/punct/
+
+# Release signing keys never go in the repo
+*.jks
+*.keystore
+keystore.properties

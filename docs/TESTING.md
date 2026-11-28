@@ -99,15 +99,25 @@ namespace with no network at all (`unshare -rn`; a test connection failed with "
 unreachable") and transcribed the whole passage normally: nothing in Jot needs the internet after
 the one-time model download.
 
-### Proposed next step: Whisper re-transcription (not built yet)
+### Whisper on the desktop (`desktop/retranscribe.py`)
 
-Keep Vosk small for live transcription (cheap, streams as you speak), and when each file closes,
-re-transcribe that stretch of audio in the background with Whisper base.en q5_1 (whisper.cpp,
-60 MB) into a third file, `....whisper.txt`. At 0.38 × real time on this phone, an hour of speech
-takes about 23 minutes of background work. This needs the audio of the current file kept,
-temporarily and privately, until Whisper has run. That, and the APK growing from 81 MB to about
-145 MB, is a decision for the owner, so it isn't built yet. tiny.en (32 MB) is the lighter option if
-microphone tests show it holds up.
+Same passage, faster-whisper 1.2.1 (CTranslate2, int8, beam 5, VAD on), Linux laptop with 12 CPU
+threads, run with networking disabled (`unshare -rn`):
+
+| Model | Word accuracy | Real-time factor | Download |
+|---|---|---|---|
+| tiny.en | 98.8% | 0.07 | 75 MB |
+| base.en (default) | 98.8% | 0.09 | 141 MB |
+| small.en | 98.8% | 0.23 | 464 MB |
+
+The two remaining differences are "10" for "ten" and "a new client" for "the new client"; all three
+typical Vosk errors are right ("at 10", "send it to me", "a good one"). An mp3 of the passage gave
+the same result. Clean audio doesn't separate the model sizes; base.en is the default as a margin for
+noisier recordings. PyAV 16 and later break faster-whisper 1.2.1's audio reading, so
+`requirements-whisper.txt` pins `av<16`.
+
+The phone app does not use Whisper: it would need the audio kept and a much larger app (see the
+recognizer comparison above for phone speeds).
 
 ### Not tested yet
 

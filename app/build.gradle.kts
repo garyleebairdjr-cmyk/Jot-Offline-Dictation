@@ -1,6 +1,16 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
 }
+
+// Release signing: the keystore and its passwords live outside the repo. Point Gradle at them with
+// jotSigningProperties=/path/to/keystore.properties in ~/.gradle/gradle.properties; that file holds
+// storeFile, storePassword, keyAlias and keyPassword. Without it a release build stops with an error.
+val releaseSigning: Properties? = (findProperty("jotSigningProperties") as String?)
+    ?.let { file(it) }
+    ?.takeIf { it.isFile }
+    ?.let { f -> Properties().apply { f.inputStream().use { load(it) } } }
 
 android {
     namespace = "com.jot.notes"
@@ -10,8 +20,8 @@ android {
         applicationId = "com.jot.notes"
         minSdk = 29
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
         // Real phones are ARM; x86_64 keeps the emulator working. 32-bit x86 is dropped (no devices to speak of).
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
     }
@@ -22,12 +32,20 @@ android {
         jniLibs.useLegacyPackaging = true
     }
 
+    signingConfigs {
+        if (releaseSigning != null) create("release") {
+            storeFile = file(releaseSigning.getProperty("storeFile"))
+            storePassword = releaseSigning.getProperty("storePassword")
+            keyAlias = releaseSigning.getProperty("keyAlias")
+            keyPassword = releaseSigning.getProperty("keyPassword")
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // Signed with the debug key so a local release build installs; use your own key to distribute.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("release")
         }
     }
 
@@ -53,4 +71,14 @@ dependencies {
     implementation(files("libs/sherpa-onnx-static-link-onnxruntime-2.0.1.aar"))
 
     testImplementation("junit:junit:4.13.2")
+}
+
+// Never fall back to the development key for a release build.
+gradle.taskGraph.whenReady {
+    if (releaseSigning == null && allTasks.any { it.name.contains("Release") && it.project == project }) {
+        throw GradleException(
+            "Release signing is not set up: add jotSigningProperties=/path/to/keystore.properties " +
+                "to ~/.gradle/gradle.properties (see app/build.gradle.kts).",
+        )
+    }
 }
