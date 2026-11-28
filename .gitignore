@@ -1,0 +1,9 @@
+.gradle/
+build/
+local.properties
+.idea/
+*.iml
+# The speech model is large and fetched with scripts/fetch-model.sh
+app/src/main/assets/model/
+.kotlin/
+.grok-changes/

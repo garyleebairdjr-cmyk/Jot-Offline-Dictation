@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Long-press the app icon to start or stop without opening the app. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_launcher_fg"
+        android:shortcutId="start"
+        android:shortcutShortLabel="@string/shortcut_start">
+        <intent
+            android:action="com.jot.notes.START"
+            android:targetClass="com.jot.notes.ToggleActivity"
+            android:targetPackage="com.jot.notes" />
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_launcher_fg"
+        android:shortcutId="stop"
+        android:shortcutShortLabel="@string/shortcut_stop">
+        <intent
+            android:action="com.jot.notes.STOP"
+            android:targetClass="com.jot.notes.ToggleActivity"
+            android:targetPackage="com.jot.notes" />
+    </shortcut>
+</shortcuts>
