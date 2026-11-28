@@ -119,15 +119,28 @@ noisier recordings. PyAV 16 and later break faster-whisper 1.2.1's audio reading
 The phone app does not use Whisper: it would need the audio kept and a much larger app (see the
 recognizer comparison above for phone speeds).
 
+### Release build 1.1 on the phone (Galaxy A16, Android 16)
+
+| Check | Result |
+|---|---|
+| First run | One "Where should notes be saved?" question. Backing out of the folder picker asks again once; relaunching Jot while the picker is open no longer stacks two questions; backing out of the question picks Documents/Jot. |
+| First Start | Microphone question (*While using the app*), then notifications (*Allow*). Bundled model unpacked in 1.0 s; listening 2.4 s after Start. Later starts: 0.14–0.2 s. |
+| Notification | Ongoing, silent, lock-screen visibility SECRET, one **Stop** action. |
+| Controls | Quick-settings tile starts and stops; launcher **Start** / **Stop** shortcuts work, **Stop** also while the phone is locked. Buzz: one short on start, two on stop. |
+| Screen off | 2 minutes with the screen off: service running, microphone active and not silenced throughout. |
+| Room noise | Two lone "yeah"s (confidence 0.71, 0.74) left out of the clean file, kept in `.raw.txt`; header flagged "very quiet: speech too far from the mic?" (speech -62 dBFS). |
+
+Known minor issue: when everything in a file is filtered as stray, the clean `.txt` is still created
+(header and footer only), because the `.raw.txt` beside it has content.
+
 ### Not tested yet
 
-- Accuracy through a real microphone with the new pipeline (the speaker-based tests are paused).
-- The stray-word filter on real room noise; the 0.8 confidence threshold is a starting point.
-- Migration of existing notes and "kept after uninstall" on the phone screen (the first-run question
-  was checked on screen; the Documents/Jot write path was tested from the debug hook).
+- Accuracy through a real microphone with the new pipeline, and the stray-word threshold on more
+  real room noise (audio improvements are the next round).
+- Battery drain over a full lecture.
+- "Kept after uninstall" for Documents/Jot (the migration and restore of existing notes were checked).
 - The desktop version on Windows (written to be cross-platform, tested on Linux only) and through a
   desktop microphone.
-
 
 ## Testing without sound (Android debug builds)
 

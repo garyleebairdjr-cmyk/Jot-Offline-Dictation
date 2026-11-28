@@ -51,14 +51,23 @@ class MainActivity : ComponentActivity() {
         if (hasMic()) startNow() else toast("Microphone permission is needed")
     }
 
+    /** The save-location question while it is on screen, so it is never shown twice. */
+    private var whereDialog: android.app.AlertDialog? = null
+    /** True while the system folder picker is open; the first-run question waits for its answer. */
+    private var picking = false
+
     private val pickFolder = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-        if (uri != null) {
-            contentResolver.takePersistableUriPermission(
-                uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-            )
-            prefs.folderUri = uri
-            setTarget(Storage.Target.PICKED)
+        picking = false
+        if (uri == null) {
+            // Backed out of the picker: on first run the question still needs an answer, so ask again (once).
+            if (prefs.target == null) askWhereToSave(firstRun = true)
+            return@registerForActivityResult
         }
+        contentResolver.takePersistableUriPermission(
+            uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+        )
+        prefs.folderUri = uri
+        setTarget(Storage.Target.PICKED)
     }
 
     private val pickModel = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -76,7 +85,12 @@ class MainActivity : ComponentActivity() {
         Live.addListener(stateListener)
         render()
         renderSettings()
-        if (prefs.target == null) askWhereToSave(firstRun = true)
+        if (prefs.target == null && !picking) askWhereToSave(firstRun = true)
+    }
+
+    override fun onDestroy() {
+        whereDialog?.dismiss()
+        super.onDestroy()
     }
 
     override fun onStop() {
@@ -122,21 +136,23 @@ class MainActivity : ComponentActivity() {
 
     /** One-time setup question (and the "Save folder" button). */
     private fun askWhereToSave(firstRun: Boolean) {
+        if (whereDialog?.isShowing == true || picking) return
         val options = arrayOf(
             "Documents/Jot (recommended)\nKept if Jot is uninstalled; sync tools can find it",
             "Choose another folder…",
             "App folder only\nDeleted if Jot is uninstalled",
         )
-        android.app.AlertDialog.Builder(this)
+        whereDialog = android.app.AlertDialog.Builder(this)
             .setTitle(if (firstRun) "Where should notes be saved?" else "Save notes to")
             .setItems(options) { _, which ->
                 when (which) {
                     0 -> setTarget(Storage.Target.DOCUMENTS)
-                    1 -> pickFolder.launch(null)
+                    1 -> { picking = true; pickFolder.launch(null) }
                     else -> setTarget(Storage.Target.APP)
                 }
             }
             .setOnCancelListener { if (prefs.target == null) setTarget(Storage.Target.DOCUMENTS) }
+            .setOnDismissListener { whereDialog = null }
             .show()
     }
 
@@ -173,8 +189,12 @@ class MainActivity : ComponentActivity() {
 
     // --- Rendering ---
 
+    private var lastState: Live.State? = null
+
     private fun render() {
         val s = Live.state
+        // The first start unpacks the speech model; refresh its label once listening begins.
+        if (s != lastState) { lastState = s; if (s == Live.State.LISTENING) modelLabel.text = "Speech model: ${ModelManager.describe(this)}" }
         status.text = when (s) {
             Live.State.IDLE -> "Off"
             Live.State.LOADING -> "Starting…"
@@ -246,6 +266,17 @@ class MainActivity : ComponentActivity() {
         col.addView(modelLabel)
         col.addView(flatButton("Import speech model (.zip)") {
             pickModel.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream"))
+        })
+
+        col.addView(header("Your notes"))
+        col.addView(text(13f, dim).apply {
+            text = "• Each session is saved as a plain text file named by date and time, one sentence per line " +
+                "with the time it was said. The matching .raw.txt has the unedited words.\n" +
+                "• Find them in the Files app under the folder shown in \"Saving to\" above " +
+                "(normally Documents › Jot).\n" +
+                "• To use them with an AI assistant or another app, open a file and tap Share, or copy the " +
+                "folder to your computer with a sync app or a USB cable.\n\n" +
+                "Guides: github.com/garyleebairdjr-cmyk/Jot-Offline-Dictation/wiki"
         })
 
         col.addView(header("Discreet controls"))

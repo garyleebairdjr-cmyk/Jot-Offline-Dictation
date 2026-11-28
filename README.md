@@ -42,20 +42,45 @@ notification, and controls that work without opening the app or with the phone i
 
 ### On an Android phone
 
+#### Your first five minutes
+
 1. **Install Jot** (see [Install the APK](#install-the-apk) below). The speech model is inside the
    app, so the phone never downloads anything.
-2. **Open Jot once.** It asks where to save notes. Pick **Documents/Jot (recommended)**: notes stay
-   there even if Jot is uninstalled, and file managers and sync apps can see them. Allow the
-   microphone when asked.
-3. **Set up a discreet control** (optional, recommended): pull down the quick-settings panel, edit
-   the tiles and add **Jot**. From then on one tap starts or stops it without opening the app. You
-   can also long-press the Jot icon and choose **Start** or **Stop**.
-4. **Start Jot** when the class or meeting begins: tap the big **Start** button, the tile or the
-   shortcut. With **Buzz on start / stop** on, one short buzz means it's listening and two mean it
-   stopped.
-5. **Put the phone away.** Screen off, face down or in a pocket is fine. Closer to the speaker is
-   better: on a desk in front of you works well; deep in a bag doesn't.
-6. **Stop Jot** afterwards the same way. Your transcript is in `Documents/Jot/`.
+2. **Open Jot.** It asks once where to save notes. Tap **Documents/Jot (recommended)**: notes stay
+   there even if Jot is uninstalled, and file managers and sync apps can see them.
+3. **Tap Start.** Android asks two questions. Answer **While using the app** for the microphone
+   (Jot keeps listening with the screen off anyway) and **Allow** for notifications (Jot's is silent
+   and hidden on the lock screen, and gives you a **Stop** button). The first start takes about
+   2 seconds while the speech model unpacks; after that, about 0.2 s.
+
+   <p>
+     <img src="docs/screenshots/setup-prompt.png" width="200" alt="Where should notes be saved?">
+     &nbsp;
+     <img src="docs/screenshots/permission-microphone.png" width="200" alt="Allow Jot to record audio? While using the app">
+     &nbsp;
+     <img src="docs/screenshots/permission-notifications.png" width="200" alt="Allow Jot to send you notifications? Allow">
+   </p>
+
+4. **Try it.** Say a few sentences, wait a couple of seconds, then tap **Stop**. Open the **Files**
+   app → **Documents** → **Jot**: your first transcript is there, one sentence per line.
+5. **Add the quick-settings tile** so you never need to open the app in class: swipe down twice from
+   the top of the screen, tap the pencil (or ⋮ → **Edit**), drag the **Jot** tile into your tiles and
+   tap **Done**. You can also long-press the Jot icon for **Start** and **Stop** shortcuts.
+
+#### Everyday use
+
+1. **Start Jot** when the class or meeting begins: the tile, the long-press shortcut or the big
+   **Start** button. With **Buzz on start / stop** on, one short buzz means it's listening, two mean
+   it stopped and one long buzz means something went wrong (open Jot to see what).
+2. **Put the phone away.** Screen off, face down or in a pocket is fine; Jot keeps listening and
+   stopping works even while the phone is locked. Closer to the speaker is better: on a desk in front
+   of you works well; deep in a bag doesn't. If a transcript's header says "very quiet", move the
+   phone closer next time.
+3. **Stop Jot** afterwards the same way. Your transcript is in `Documents/Jot/`.
+
+Jot's main screen has a short **Your notes** section that repeats where files are and how to share
+them, and the [wiki](https://github.com/garyleebairdjr-cmyk/Jot-Offline-Dictation/wiki) has a full
+guide.
 
 #### Install the APK
 
@@ -68,7 +93,7 @@ notification, and controls that work without opening the app or with the phone i
    (check with `apksigner verify --print-certs Jot-1.1.apk`).
 3. Open the downloaded file. Android asks you to allow installing apps from your browser or file
    manager ("Install unknown apps"); allow it for that app, then tap **Install**.
-4. Open Jot and continue with step 2 below.
+4. Open Jot and continue with step 2 of [Your first five minutes](#your-first-five-minutes).
 
 Jot needs Android 10 or newer. If you built and installed Jot yourself before, uninstall that copy
 first (Android won't replace an app signed with a different key). Uninstalling deletes notes kept in
