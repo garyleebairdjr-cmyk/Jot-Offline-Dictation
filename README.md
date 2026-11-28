@@ -1,251 +1,272 @@
-# Jot: quiet offline dictation for Android
+# Jot: discreet, offline note-taking by voice
 
-Jot listens through the phone's microphone and writes everything it understands to plain-text
-files in a folder you choose. It is meant as an assistive tool (memory, hearing, processing or
-attention support) that doesn't draw attention: a neutral name and icon, a dark plain screen, a
-silent notification hidden from the lock screen, and controls you can use without opening the app.
-An AI assistant can read the saved files later.
+**Jot turns your phone (or your Windows or Linux computer) into a quiet note-taker.** It listens to
+a lecture, class, meeting or conversation and writes down everything it hears, as plain text files
+in a folder. Later you hand those files to another app, an AI assistant or a bot to summarise them,
+make study notes, answer questions about them or turn them into flashcards.
 
-- **Fully offline.** Speech recognition runs on the phone ([Vosk](https://alphacephei.com/vosk/)).
-  The app's manifest removes the `INTERNET` permission, so it cannot send anything anywhere.
-- **Keeps running** with the screen off or in a pocket.
-- **Saves as it goes.** Every line is flushed to disk right away.
-- **Readable text.** A small on-device model adds punctuation and capital letters, lines are about
-  one sentence each, and stray noise words are left out. The exact recognizer output is kept beside
-  it, so nothing is lost.
+**It works with no internet connection.** Speech recognition runs on the device itself. Nothing is
+uploaded, there is no account and no cloud service, and the Android app doesn't even have
+permission to use the network. It works the same in airplane mode, in a basement lecture hall or
+anywhere without signal.
 
-## Output format
+Jot is built for people who benefit from a note-taking aid: students and anyone with a hearing,
+memory, attention, processing, motor or learning disability. It's designed to be used **without
+drawing attention**: a plain name and icon, a dark screen that just says "On" or "Off", a silent
+notification, and controls that work without opening the app or with the phone in a pocket.
 
-One file per session, split every 60 minutes by default (**New file every** in the app). With
-punctuation on (the default), each transcript has a matching `.raw.txt`:
+<p align="center">
+  <img src="docs/screenshots/main-screen.png" width="260" alt="Jot main screen, Off, with a large Start button and settings">
+  &nbsp;
+  <img src="docs/screenshots/listening.png" width="260" alt="Jot listening, showing optional live text">
+  &nbsp;
+  <img src="docs/screenshots/setup-prompt.png" width="260" alt="First-run question: where should notes be saved?">
+</p>
+<p align="center"><sub>Left to right: ready to start; listening with the optional live text turned on (it's off by default); the one-time question about where to save notes.</sub></p>
 
+## What you get
+
+- **100% offline.** No internet needed, ever, after setup. The [Vosk](https://alphacephei.com/vosk/)
+  speech recognizer and a small punctuation model run on the device.
+- **Plain text files** with a timestamp on every line, one sentence per line, with punctuation and
+  capitals. They're easy for people, other apps and AI to read.
+- **Discreet.** Start and stop from a quick-settings tile, the app icon's long-press menu or the
+  notification. An optional buzz confirms start and stop, so you don't need to look.
+- **Keeps going** with the screen off and the phone in a pocket or bag.
+- **Nothing lost.** Every line is saved the moment it's written. A separate `.raw.txt` keeps exactly
+  what the recognizer heard, before any clean-up.
+- **Android, Windows and Linux.** Same file format everywhere.
+- **Free and open source** ([MIT licence](LICENSE)).
+
+## How to use it
+
+### On an Android phone
+
+1. **Install Jot.** Build the APK as described in [Build from source](#build-from-source) and install
+   it. The speech model is inside the app, so the phone never downloads anything.
+2. **Open Jot once.** It asks where to save notes. Pick **Documents/Jot (recommended)**: notes stay
+   there even if Jot is uninstalled, and file managers and sync apps can see them. Allow the
+   microphone when asked.
+3. **Set up a discreet control** (optional, recommended): pull down the quick-settings panel, edit
+   the tiles and add **Jot**. From then on one tap starts or stops it without opening the app. You
+   can also long-press the Jot icon and choose **Start** or **Stop**.
+4. **Start Jot** when the class or meeting begins: tap the big **Start** button, the tile or the
+   shortcut. With **Buzz on start / stop** on, one short buzz means it's listening and two mean it
+   stopped.
+5. **Put the phone away.** Screen off, face down or in a pocket is fine. Closer to the speaker is
+   better: on a desk in front of you works well; deep in a bag doesn't.
+6. **Stop Jot** afterwards the same way. Your transcript is in `Documents/Jot/`.
+
+**Settings on the main screen:**
+
+| Setting | What it does |
+|---|---|
+| Show live text on screen | Off by default, so the screen gives nothing away. Turn on to watch the words appear. |
+| Buzz on start / stop | Confirms by vibration without looking at the screen. |
+| Add punctuation and capitals | On by default. Off writes the recognizer's plain lower-case words. |
+| New line after a pause of | How long a silence starts a new line (default 1.5 s). Raise it if you pause mid-sentence a lot. |
+| New file every | Splits long sessions into files (default 60 minutes). |
+| Choose save folder | Documents/Jot, any folder you pick, or the app's private folder. |
+| Import speech model (.zip) | Use another language or a larger model (see [Other languages](#other-languages-and-larger-models)). |
+
+Android always shows its own small green microphone dot while any app is listening. Jot can't
+hide it and doesn't try.
+
+### On Windows or Linux
+
+The desktop version is a single Python script in [`desktop/`](desktop/) and writes the same files as
+the phone. You need Python 3.9 or newer
+([python.org](https://www.python.org/downloads/) on Windows; already installed on most Linux systems).
+
+**One-time setup (needs internet once, to download the models):**
+
+```bash
+cd desktop
+python -m venv .venv
+# Windows:  .venv\Scripts\activate        Linux:  source .venv/bin/activate
+pip install -r requirements.txt
+python fetch_models.py          # speech model (40 MB) + punctuation model (7.5 MB)
 ```
-2026-11-27_14-03-22.txt        clean: punctuated, one sentence per line, stray words left out
-2026-11-27_14-03-22.raw.txt    exactly what the recognizer produced, every word, one line per utterance
+
+On Linux you may also need PortAudio for the microphone: `sudo apt install libportaudio2`.
+
+**Every time after that, fully offline:**
+
+```bash
+python jot.py                   # listen and save to Documents/Jot in your home folder; Ctrl+C to stop
+python jot.py --show            # also print each line as it is written
+python jot.py --out "D:\Class notes\Biology"     # save somewhere else
+python jot.py --list-devices    # list microphones; then: python jot.py --device 2
 ```
 
-Real output from the phone, from a silent test run that fed the passage from a file (excerpt; a
-microphone session says `audio: microphone (VOICE_RECOGNITION source), 16000 Hz mono 16-bit`):
+**Run it in the background, with no window:**
+
+| | Start | Stop |
+|---|---|---|
+| Windows | double-click `jot.bat` (or run `jot.bat`) | `jot.bat --stop` |
+| Linux | `./jot.sh` | `./jot.sh --stop` |
+
+Stopping this way finishes the current line and closes the file properly.
+
+**Transcribe a recording you already have** (16 kHz mono WAV; convert other formats with
+`ffmpeg -i lecture.mp3 -ar 16000 -ac 1 lecture.wav`):
+
+```bash
+python jot.py --wav lecture.wav --fast
+```
+
+More options: `python jot.py --help`. The Windows version has been written for Windows but so far
+tested on Linux only. Please [open an issue](../../issues) if anything doesn't work.
+
+## Using your notes with an AI, app or bot
+
+This is what Jot is for: it records the words, and other tools turn them into something useful.
+Jot's files are plain UTF-8 text, so anything can read them.
+
+**Getting the files off the phone:** the `Documents/Jot` folder can be:
+- synced to your computer with [Syncthing](https://syncthing.net/) over local Wi-Fi (no cloud involved);
+- synced by a cloud-drive app (Google Drive, OneDrive, Dropbox) if you're happy for notes to leave the device;
+- used as part of an Obsidian or Logseq vault;
+- copied over USB, or shared from a file manager into any app.
+
+**Ideas for what to do with them:**
+- Paste or upload a lecture transcript into an AI assistant and ask: *"Summarise this lecture as
+  study notes with headings. List any dates, deadlines, assignments or exam topics the lecturer
+  mentioned. Then write ten review questions."*
+- Have a script or bot watch the folder and file each class's notes automatically.
+- Search a semester of transcripts for the day a topic came up: every line has the time it was said.
+- Turn the notes into flashcards, or read them back with a screen reader.
+
+**Tips for AI tools:** the `#` lines at the top and bottom of each file describe the recording (time,
+model, microphone level); tell the AI to ignore them or use them as context. The transcript is
+machine-recognised speech, so expect some misheard words; asking the AI to "correct obvious speech
+recognition errors from context" helps. If the clean file looks wrong, the `.raw.txt` beside it has
+the unedited version.
+
+## What a transcript looks like
+
+Real output from the phone (`2026-11-27_21-43-07.txt`). This test fed a recorded passage in place of
+the microphone; a live session says `audio: microphone ...` instead.
 
 ```
 # Jot transcript
-# started: 2026-11-27T20:07:09-07:00
+# started: 2026-11-27T21:43:07-07:00
 # speech model: vosk-model-small-en-us-0.15 (Vosk); punctuation: sherpa-onnx-online-punct-en-2024-08-06 (int8)
 # audio: test file passage16.wav (real-time), 16000 Hz mono 16-bit
 # mic level at start of file: speech -10 dBFS, background -100 dBFS, peak 0 dBFS, clipped 0.00% (ok)
 # lines: about one sentence each (10 s at most) as [HH:mm:ss] text; a pause over 1.5 s starts a new line; stray single words dropped (kept in .raw.txt)
-# exact recognizer output, nothing filtered: 2026-11-27_20-07-09.raw.txt
+# exact recognizer output, nothing filtered: 2026-11-27_21-43-07.raw.txt
 
-[20:07:18] Please bring the updated budget and the list of open questions.
-[20:07:21] Can someone book the small conference room on the second floor?
-[20:07:42] One more thing, the coffee machine and the kitchen is broken.
+[21:43:06] Good morning, everyone.
+[21:43:07] Thanks for coming in early today.
+[21:43:10] I want to go over the plan for next week.
+[21:43:12] Before we start on Monday, we will meet with a new client attend in the morning.
+[21:43:16] Please bring the updated budget and the list of open questions.
+[21:43:19] Can someone book the small conference room on the second floor?
+[21:43:23] The large room is already taken by the sales team on Tuesday.
+...
+[21:43:52] Thank you all for your hard work this month.
+[21:43:55] Let's make next week a good one.
 
-# ended: 2026-11-27T20:07:58-07:00
+# ended: 2026-11-27T21:43:57-07:00
 # mic level for the session: speech -12 dBFS, background -85 dBFS, peak 0 dBFS, clipped 0.00% (ok)
-# recognizer lag: max 0.3 s; audio dropped: 0.0 s
+# recognizer lag: max 0.2 s; audio dropped: 0.0 s
 # stray words left out of this file: 0
 ```
 
-**The header makes every transcript traceable:** which speech and punctuation models made it, the
-audio source, and the microphone level. Speech around -20 to -35 dBFS with background 20 dB or
-more below it is healthy. The verdict in brackets flags input that was too quiet, too noisy, or
-clipping. The footer adds the level for the whole session and how far the recognizer fell behind;
-"audio dropped" above 0 means the phone was too slow for the chosen model.
+- Files are named by start time; each `.txt` has a `.raw.txt` twin with the unedited words.
+- The timestamp is when the first word of the line was spoken.
+- The header and footer say how the transcript was made. If one comes out badly, they usually show
+  why: microphone too quiet ("very quiet"), too much background noise, or the device too slow for
+  the model ("audio dropped").
+- Lone noise words (a cough recognised as "huh") are left out of the clean file and kept in the raw one.
 
-**Timestamps** are when the first word of the line was said, not when recognition finished.
+## How accurate is it?
 
-### Lines
+On a 169-word test passage, offline:
 
-- About one sentence per line, at most about 10 seconds. A longer sentence is split at its longest
-  pause (a comma counts extra).
-- Lines aren't broken mid-phrase: the recognizer ends an utterance after half a second of silence,
-  which can fall inside a sentence, so the last sentence of each utterance is held back and
-  re-punctuated together with what comes next. A sentence end on "the", "and", "of" and similar is
-  always treated as a mistake.
-- A silence longer than **New line after a pause of** (default 1.5 s; 0.8–3 s in Settings) always
-  starts a new line. Raise it if you pause mid-sentence a lot; lower it for more, shorter lines.
-  On the test passage, 1.5 s and 3 s gave the same result; 0.8 s gave the punctuation model too
-  little context and it misplaced two sentence breaks.
-
-### Stray words
-
-A lone short word (6 letters or fewer) recognised with confidence under 0.8, after a silence at
-least as long as the pause setting, is usually noise turned into a word: "june", "image", "huh" in
-the Nov 27 tests. Such words are left out of the clean `.txt` and logged; the `.raw.txt` keeps them.
-A clearly spoken "yes" (high confidence) is kept.
-
-### Punctuation and capitals (offline)
-
-The speech recognizer writes lowercase words with no punctuation. Jot runs the text through a small
-English punctuation-and-casing model
-([sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) CNN-BiLSTM, int8, 7.5 MB) on the phone, splits
-lines at its sentence ends, then applies a few clean-up rules: a capital at each sentence start,
-"I", days and months, a question mark for "Can / Will / Does / Is ..." sentences, and no full stop on
-a line split off mid-sentence. It adds about 0.2 s to start-up and nothing noticeable per line.
-
-It is good, not perfect: it sometimes puts a sentence break or comma in the wrong place, and it
-can't fix words the recognizer misheard. Turn it off with **Add punctuation and capitals** in
-Settings; then only the raw text is written, to the `.txt` file, with lines broken on pauses only
-and nothing filtered.
-
-### Where files go
-
-On first launch Jot asks once:
-
-- **Documents/Jot (recommended).** Shared storage, written through Android's MediaStore, no
-  permission needed. Kept if Jot is uninstalled, and visible to file managers and sync tools
-  (Syncthing over local Wi-Fi, a cloud-drive app, an Obsidian vault...). That's how the files get
-  to your AI.
-- **Choose another folder…** Any folder, through the system folder picker.
-- **App folder only.** `Android/data/com.jot.notes/files/Notes/`. Deleted if Jot is uninstalled.
-
-You can change this later with **Choose save folder**. When you pick Documents/Jot or another
-folder, notes still in the app folder are moved there. Each copy is read back and compared byte for
-byte (SHA-256) before the original is deleted, and anything that doesn't match stays where it was.
-If the chosen folder ever can't be written, Jot falls back to the app folder rather than lose text.
-
-## Discreet controls
-
-| How | What |
-|---|---|
-| Quick-settings tile | Pull down the shade, edit tiles, add **Jot**. Tap it to start or stop. |
-| Launcher shortcut | Long-press the app icon, then **Start** / **Stop**. |
-| Notification | Tap **Stop**. |
-| Haptics | One short buzz means started, two mean stopped, and a long buzz means an error. You can turn this off. They are sent as accessibility vibrations, so turning off touch vibration doesn't silence them. |
-| Live text | Off by default, so the screen shows only "On" or "Off". |
-
-Android always shows its own green microphone dot while any app is listening. Jot can't hide
-it and doesn't try.
-
-## Build
-
-Requirements: JDK 17+, Android SDK (compileSdk 37). Do this once on a computer with internet:
-
-```bash
-scripts/fetch-model.sh                 # small English model, ~40 MB download (68 MB unpacked)
-scripts/fetch-punctuation.sh           # punctuation library + model, ~70 MB download, checksums verified
-./gradlew assembleDebug                # -> app/build/outputs/apk/debug/app-debug.apk (~94 MB)
-./gradlew assembleRelease              # -> app-release.apk (~81 MB; signed with the debug key, see build.gradle.kts)
-adb install -r app/build/outputs/apk/debug/app-debug.apk
-./gradlew testDebugUnitTest            # unit tests: line building, stray filter, clean-up rules, level meter
-```
-
-**Which speech model?** Ship the small one (`vosk-model-small-en-us-0.15`): on the test file it is
-as accurate as the larger `vosk-model-en-us-0.22-lgraph` (96.4% vs 95.3% on the phone), 3.7 times
-faster, and 140 MB smaller. lgraph's bad results on Nov 27 were not the model's fault. See
-[Test results](#test-results). Other languages are listed at https://alphacephei.com/vosk/models;
-import one as a `.zip` in the app.
-
-When an app update bundles a different model, Jot replaces the copy it unpacked earlier. A model
-you imported yourself is never replaced.
-
-### Testing without sound (debug builds only)
-
-Debug builds can run the whole pipeline (recognizer, line building, punctuation, files) on a
-16 kHz mono 16-bit WAV instead of the microphone, so tests don't need speakers:
-
-```bash
-B=/sdcard/Android/data/com.jot.notes/files/bench
-adb push passage16.wav $B/
-adb shell am start -n com.jot.notes/.ToggleActivity -a com.jot.notes.START \
-    --es test_wav $B/passage16.wav [--ez test_fast true] [--ef test_pause 1.5] [--es test_model $B/<vosk-model-dir>]
-adb logcat -s Jot     # "bench: ... real-time factor ..., max lag ..." when the file ends
-```
-
-Without `test_fast` the file is fed at speaking pace, like a microphone. Release builds ignore
-these extras.
-
-## Code map
-
-| File | Role |
-|---|---|
-| `DictationService.kt` | Foreground service: wires audio, recognizer, line building and files together; silent notification, haptics |
-| `AudioLoop.kt` | Mic (or test WAV) reader thread, 60 s queue, recognizer thread; measures lag and dropped audio |
-| `LineBuilder.kt` | Sentence-sized lines, hold-back and re-punctuation, pause rule, 10 s limit, stray-word filter (unit-tested) |
-| `LevelMeter.kt` | Mic level in dBFS: speech, background, peak, clipping (unit-tested) |
-| `NoteWriter.kt` | Append-only `.txt` and `.raw.txt`, traceable headers and footers, file rollover |
-| `Storage.kt` | Documents/Jot via MediaStore, picked folder, app folder; verified migration |
-| `ModelManager.kt` | Installs the model from assets or an imported zip, replaces an outdated bundled one, and loads it once |
-| `Punctuator.kt` | Offline punctuation model wrapper plus `Tidy` clean-up rules (unit-tested) |
-| `ToggleActivity.kt` | Invisible screen used by the tile and shortcuts. Android only grants the mic to an app that is on screen when listening starts |
-| `QuickTile.kt` | Quick-settings tile |
-| `MainActivity.kt` | Plain settings and start screen, first-run save-location question |
-
-## Test results
-
-Phone: Samsung Galaxy A16 (MediaTek Helio G99: 2 × 2.2 GHz + 6 × 2.0 GHz). Reference: a 169-word,
-51-second meeting passage. "Word accuracy" is 1 − word error rate after lower-casing and removing
-punctuation.
-
-### Why the 19:10 and 19:11 sessions were gibberish
-
-| Session (Nov 27) | Model | Word accuracy |
+| Where | Word accuracy | Speed |
 |---|---|---|
-| 19:03, 19:05 | small | 86.4%, 87.6% |
-| **19:10, 19:11** | **lgraph** | **17.8%, 9.5%** |
-| 19:18 – 19:35 (7 runs, incl. 2 with screen off and the phone in forced deep sleep) | small + punctuation | 87.6 – 92.3% |
-| 19:40, 19:41 | small | partial: those runs were cut off when the test sessions were stopped |
+| Phone (Galaxy A16), recorded passage fed directly | 96.4% | 0.15 × real time |
+| Linux laptop, same passage | 97.0% | 0.12 × real time |
+| Phone, passage played through laptop speakers into the phone's mic | 87–92% | real time |
 
-Same audio, same phone, so not volume, distance or sample rate (16 kHz throughout). The model was the
-difference, but not its accuracy: fed the passage directly from a file, lgraph scores 95.3%. The cause
-was Vosk's built-in recorder (`SpeechService`), which the app used then. It reads audio and runs the
-recognizer on one thread with only 0.2 s of buffer. lgraph's decoding comes in bursts: measured at
-real-time pace on the phone, it falls up to **3.9 s behind**. With a 0.2 s buffer, Android throws that
-audio away, so whole phrases vanished (the 19:10 transcript jumps from "go over" to "you can stop
-reading"). The small model peaks at 0.2–0.3 s behind, right at the old limit, so it may also have lost
-the odd fragment.
+Expect lower accuracy with distance, echo, background noise, several people talking or unusual
+vocabulary. Put the device near the person speaking. The common mistakes are similar-sounding
+phrases ("attend" for "at ten"). An AI reading the notes usually fixes these from context. A more
+accurate offline engine (Whisper, 98.8% on the same test) has been measured and is the planned next
+step. Full measurements and method: [docs/TESTING.md](docs/TESTING.md).
 
-Fix: `AudioLoop` puts a 60 s queue between the microphone and the recognizer. Nothing is dropped
-unless the recognizer falls a full minute behind, and every transcript footer reports the lag and
-any dropped audio. Model name, audio source and mic level are now in every header.
+## Privacy
 
-### Recognizer comparison (all offline, on the phone, same passage from a file)
+- Everything stays on your device. Jot has no servers, accounts, analytics or ads, and the Android
+  app's manifest removes the internet permission so it *cannot* send anything.
+- No audio is kept: only the text is saved.
+- Transcripts are ordinary files. Anyone with access to your phone or computer can read them, and
+  so can any sync app you point at the folder. Choose the save location with that in mind.
 
-| Model | Word accuracy | Real-time factor | CPU time per audio second | Size |
-|---|---|---|---|---|
-| Vosk small-en-us-0.15 (current) | 96.4% | 0.15 | ~0.15 s (1 thread) | 68 MB |
-| Vosk en-us-0.22-lgraph | 95.3% | 0.55 | ~0.55 s (1 thread) | 205 MB |
-| Whisper tiny.en q5_1 (whisper.cpp) | 98.8% | 0.23 | 0.74 s (4 threads) | 32 MB |
-| Whisper base.en q5_1 | 98.8% | 0.38 | 1.33 s | 60 MB |
-| Whisper base.en | 98.8% | 0.49 | 1.74 s | 148 MB |
-| Whisper small.en q5_1 | 98.8% | 1.26 | 4.7 s | 190 MB |
-| Whisper small.en | 98.8% | 1.77 | 6.7 s | 488 MB |
+## Recording people: know the rules where you are
 
-Real-time factor = processing time ÷ audio length (below 1 keeps up). Whisper's two "errors" are
-"10" for "ten" and "a new client" for "the new client"; it got all three typical Vosk errors right
-("at 10" not "attend", "send it to me" not "said to me", "a good one" not "the good one"). Whisper
-runs on 30-second windows, so it can't stream live words the way Vosk does; small.en can't keep up
-on this phone at all.
+Jot writes down everything it hears, including other people. In many places it's lawful to record
+a conversation you take part in. But some US states (for example California, Florida, Illinois,
+Washington and Pennsylvania) and several countries require **everyone's** consent. Schools,
+universities, workplaces, courts and medical settings often have their own rules, and some
+lecturers don't allow recording.
 
-Caveats: this is clean audio fed from a file, so all models look better than through a microphone
-(the Nov 27 runs through the laptop speakers and phone mic scored 4–10 points lower for the small
-model). Clean audio doesn't separate the Whisper sizes; noisy microphone audio will. Battery drain
-wasn't measured: the phone was on USB power. CPU time is the best proxy: Whisper base.en q5_1 uses
-about 9 times the CPU of Vosk small per second of audio.
+If you have a disability, a recording or note-taking aid is often available as a formal
+accommodation (in the US, through your school's disability services office under the ADA or
+Section 504). An agreed accommodation means you can use Jot openly where needed and discreetly
+everywhere else. Know the rules where you use it, and treat the transcripts as private.
 
-### Proposed next step: Whisper re-transcription (not built yet)
+## Build from source
 
-Keep Vosk small for live transcription (cheap, streams as you speak), and when each file closes,
-re-transcribe that stretch of audio in the background with Whisper base.en q5_1 (whisper.cpp,
-60 MB) into a third file, `....whisper.txt`. At 0.38 × real time on this phone, an hour of speech
-takes about 23 minutes of background work. This needs the audio of the current file kept,
-temporarily and privately, until Whisper has run. That, and the APK growing from 81 MB to about
-145 MB, is a decision for the owner, so it isn't built yet. tiny.en (32 MB) is the lighter option if
-microphone tests show it holds up.
+### Android app
 
-### Not tested yet
+Requirements: JDK 17+, Android SDK (compileSdk 37). Once, on a computer with internet:
 
-- Accuracy through a real microphone with the new pipeline (the speaker-based tests are paused).
-- The stray-word filter on real room noise; the 0.8 confidence threshold is a starting point.
-- The first-run save-location question, migration and "kept after uninstall" on the phone screen
-  (the Documents/Jot write path itself was tested from the debug hook).
+```bash
+scripts/fetch-model.sh                 # small English speech model, ~40 MB download
+scripts/fetch-punctuation.sh           # punctuation library + model, checksums verified
+./gradlew assembleRelease              # -> app/build/outputs/apk/release/app-release.apk (~81 MB)
+adb install -r app/build/outputs/apk/release/app-release.apk
+./gradlew testDebugUnitTest            # unit tests
+```
 
-## Recording other people: check your local law
+The release build is signed with your local debug key so it installs straight away; use your own
+signing key to distribute it. The finished app needs no internet.
 
-Jot writes down everything it hears, including other people. In many places it's lawful to
-record a conversation you take part in. But some US states (for example California, Florida,
-Illinois, Washington and Pennsylvania) and several countries require **everyone's** consent.
-Workplaces, schools, courts and medical settings often have their own rules too. Disability
-accommodations can cover recording or note-taking aids, but usually only once they've been
-arranged with the institution. Know the rules where you use it, and treat the transcripts as
-private data.
+### Other languages and larger models
+
+Vosk has offline models for 20+ languages at https://alphacephei.com/vosk/models.
+- **Phone:** download a model `.zip` and use **Import speech model (.zip)**, or bundle it with
+  `scripts/fetch-model.sh <model-name>`.
+- **Desktop:** `python fetch_models.py --model <model-name>`, or `--large` for the more accurate
+  English model (128 MB, needs about 2 GB of RAM).
+
+The punctuation model is English-only. For other languages, turn punctuation off (`--no-punct` on
+desktop).
+
+## Project layout
+
+| Path | What |
+|---|---|
+| `app/` | Android app (Kotlin, no third-party UI libraries) |
+| `desktop/` | Windows/Linux version (`jot.py`), model fetcher, launchers, tests |
+| `scripts/` | Model download scripts for the Android build |
+| `docs/TESTING.md` | How lines are built, test method and results, code map |
+
+## Contributing
+
+Issues and pull requests are welcome, especially:
+- test reports from real classrooms, lecture halls and different phones;
+- Windows testing of the desktop version;
+- languages other than English;
+- accessibility feedback from people who use note-taking aids.
+
+Please don't include real transcripts of other people in issues.
+
+## Licence
+
+Jot is released under the [MIT licence](LICENSE). It uses [Vosk](https://github.com/alphacep/vosk-api)
+and [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (both Apache 2.0). The speech and
+punctuation models are downloaded separately and keep their own licences.
