@@ -7,3 +7,6 @@ local.properties
 app/src/main/assets/model/
 .kotlin/
 .grok-changes/
+# Punctuation library and model, fetched with scripts/fetch-punctuation.sh
+app/libs/*.aar
+app/src/main/assets/punct/

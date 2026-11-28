@@ -29,6 +29,27 @@ object ModelManager {
 
     private fun bundled(ctx: Context) = !ctx.assets.list(ASSET_DIR).isNullOrEmpty()
 
+    /** Name of the model inside the APK (from model-name.txt), or null if none is bundled. */
+    private fun bundledName(ctx: Context): String? = try {
+        ctx.assets.open("$ASSET_DIR/model-name.txt").bufferedReader().use { it.readText().trim() }
+    } catch (e: IOException) {
+        if (bundled(ctx)) "bundled" else null
+    }
+
+    /** Marker written next to a model the user imported; such a model is never replaced by the bundled one. */
+    private const val IMPORTED = "imported.txt"
+
+    /**
+     * True when the installed model came from an APK (this one or an older version) that bundled a different
+     * model, so an app update that ships a new model actually starts using it.
+     */
+    private fun bundledChanged(ctx: Context, root: File): Boolean {
+        if (File(root, IMPORTED).exists()) return false
+        val want = bundledName(ctx) ?: return false
+        val have = File(root, "model-name.txt").takeIf(File::exists)?.readText()?.trim()
+        return have != want
+    }
+
     fun isAvailable(ctx: Context) = findRoot(installDir(ctx)) != null || bundled(ctx)
 
     fun describe(ctx: Context): String {
@@ -47,12 +68,16 @@ object ModelManager {
         cached?.let { return it }
         val dir = installDir(ctx)
         var root = findRoot(dir)
+        if (root != null && bundledChanged(ctx, root)) root = null
         if (root == null && bundled(ctx)) {
+            val t0 = android.os.SystemClock.elapsedRealtime()
             val tmp = File(ctx.filesDir, "model_tmp").apply { deleteRecursively() }
             copyAssets(ctx, ASSET_DIR, tmp)
+            File(tmp, "model-name.txt").takeIf { !it.exists() }?.writeText(bundledName(ctx).orEmpty())
             dir.deleteRecursively()
             if (!tmp.renameTo(dir)) throw IOException("Could not install the speech model")
             root = findRoot(dir)
+            android.util.Log.i("Jot", "timing: copied bundled model in ${android.os.SystemClock.elapsedRealtime() - t0} ms")
         }
         root ?: throw IOException("No speech model installed")
         return Model(root.absolutePath).also { cached = it }
@@ -89,6 +114,7 @@ object ModelManager {
             }
             val root = findRoot(tmp) ?: throw IOException("That zip isn't a Vosk speech model")
             File(root, "model-name.txt").takeIf { !it.exists() }?.writeText(root.name)
+            File(root, IMPORTED).writeText("imported by the user\n")
             cached?.close()
             cached = null
             val dir = installDir(ctx)

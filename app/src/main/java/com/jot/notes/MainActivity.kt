@@ -191,6 +191,7 @@ class MainActivity : ComponentActivity() {
 
         col.addView(switch("Show live text on screen", prefs.showLiveText) { prefs.showLiveText = it; render() })
         col.addView(switch("Buzz on start / stop", prefs.haptics) { prefs.haptics = it })
+        col.addView(switch("Add punctuation and capitals (raw copy kept in .raw.txt)", prefs.punctuate) { prefs.punctuate = it })
 
         rolloverBtn = flatButton("") { cycleRollover() }
         col.addView(rolloverBtn)

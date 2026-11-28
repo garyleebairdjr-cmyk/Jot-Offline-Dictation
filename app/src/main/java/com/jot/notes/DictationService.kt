@@ -9,11 +9,13 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.media.AudioAttributes
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
+import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
@@ -65,6 +67,8 @@ class DictationService : Service(), RecognitionListener {
     private var recognizer: Recognizer? = null
     private var wakeLock: PowerManager.WakeLock? = null
     @Volatile private var running = false
+    /** Read once per session, so a session's files never mix punctuated and raw lines. */
+    @Volatile private var punctuate = false
 
     override fun onCreate() {
         super.onCreate()
@@ -87,15 +91,20 @@ class DictationService : Service(), RecognitionListener {
         goForeground()
         if (running) return
         running = true
+        punctuate = prefs.punctuate
+        Punctuator.reset()
         Live.setState(Live.State.LOADING)
         refreshTile()
         wakeLock = (getSystemService(POWER_SERVICE) as PowerManager)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "jot:listen")
             .apply { setReferenceCounted(false); acquire() }
 
+        val t0 = android.os.SystemClock.elapsedRealtime()
         io.execute {
             try {
                 val model = ModelManager.load(this)
+                Log.i(TAG, "timing: model ready after ${android.os.SystemClock.elapsedRealtime() - t0} ms (${ModelManager.describe(this)})")
+                if (punctuate && !Punctuator.load(this)) Log.w(TAG, "punctuation model unavailable; using simple rules only")
                 val rec = Recognizer(model, SAMPLE_RATE)
                 val svc = SpeechService(rec, SAMPLE_RATE)
                 main.post {
@@ -105,7 +114,8 @@ class DictationService : Service(), RecognitionListener {
                     svc.startListening(this)
                     Live.setState(Live.State.LISTENING)
                     refreshTile()
-                    buzz(longArrayOf(0, 40))
+                    Log.i(TAG, "timing: listening after ${android.os.SystemClock.elapsedRealtime() - t0} ms")
+                    buzz("start", longArrayOf(0, 40))
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "start", e)
@@ -126,7 +136,7 @@ class DictationService : Service(), RecognitionListener {
             recognizer?.close()
             recognizer = null
             io.execute { writer.close() }
-            if (wasListening) buzz(longArrayOf(0, 40, 90, 40))
+            if (wasListening) buzz("stop", longArrayOf(0, 40, 90, 40))
             finish(Live.State.IDLE)
         }
     }
@@ -138,7 +148,7 @@ class DictationService : Service(), RecognitionListener {
         recognizer?.close()
         recognizer = null
         io.execute { writer.close() }
-        buzz(longArrayOf(0, 200))
+        buzz("error", longArrayOf(0, 200))
         finish(Live.State.ERROR, msg)
     }
 
@@ -180,10 +190,12 @@ class DictationService : Service(), RecognitionListener {
     private fun save(hypothesis: String?) {
         val text = hypothesis?.let { JSONObject(it).optString("text") }?.trim().orEmpty()
         if (text.isEmpty()) return
+        val tidy = punctuate
         io.execute {
             try {
-                writer.append(text)
-                Live.lineSaved(text, writer.fileName)
+                val line = if (tidy) Punctuator.format(text) else text
+                writer.append(line, raw = if (tidy) text else null)
+                Live.lineSaved(line, writer.fileName)
             } catch (e: Exception) {
                 Log.e(TAG, "write", e)
                 main.post { fail("Could not save: ${e.message}") }
@@ -236,14 +248,23 @@ class DictationService : Service(), RecognitionListener {
         }
     }
 
-    private fun buzz(pattern: LongArray) {
+    private fun buzz(kind: String, pattern: LongArray) {
+        Log.i(TAG, "buzz $kind pattern=${pattern.joinToString(",")} enabled=${prefs.haptics}")
         if (!prefs.haptics) return
         val v = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             getSystemService(VibratorManager::class.java).defaultVibrator
         } else {
             @Suppress("DEPRECATION") getSystemService(Vibrator::class.java)
         }
-        v?.vibrate(VibrationEffect.createWaveform(pattern, -1))
+        val effect = VibrationEffect.createWaveform(pattern, -1)
+        // Say what the buzz is for. Without this Android guesses (the start buzz was treated as a touch
+        // effect, which "touch vibration off" silences). These buzzes are an accessibility signal.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            v?.vibrate(effect, VibrationAttributes.createForUsage(VibrationAttributes.USAGE_ACCESSIBILITY))
+        } else {
+            @Suppress("DEPRECATION")
+            v?.vibrate(effect, AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY).build())
+        }
     }
 
     private fun refreshTile() {

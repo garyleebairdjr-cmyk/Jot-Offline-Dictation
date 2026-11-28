@@ -22,6 +22,14 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("haptics", true)
         set(v) = sp.edit().putBoolean("haptics", v).apply()
 
+    /**
+     * Add punctuation and capitals on the phone before writing each line. The exact recognizer output is
+     * still kept, in a matching .raw.txt file next to each transcript.
+     */
+    var punctuate: Boolean
+        get() = sp.getBoolean("punctuate", true)
+        set(v) = sp.edit().putBoolean("punctuate", v).apply()
+
     /** Show what's being heard on screen. Off by default, so a glance at the phone shows nothing. */
     var showLiveText: Boolean
         get() = sp.getBoolean("live", false)
