@@ -41,5 +41,11 @@ class TidyTest {
     @Test fun particlesCanEndASentence() =
         assertEquals("Come in. I think so.", Tidy.tidy("come in. i think so"))
 
+    @Test fun auxiliaryQuestionGetsQuestionMarkEvenIfModelEndedWithFullStop() =
+        assertEquals("Can someone book the small conference room?", Tidy.tidy("Can someone book the small conference room."))
+
+    @Test fun whStatementKeepsFullStop() =
+        assertEquals("What I mean is simple.", Tidy.tidy("What I mean is simple."))
+
     @Test fun emptyStaysEmpty() = assertEquals("", Tidy.tidy("  , "))
 }

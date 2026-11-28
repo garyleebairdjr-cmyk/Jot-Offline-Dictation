@@ -26,7 +26,7 @@ class ToggleActivity : Activity() {
                 // Setup isn't finished: open the app instead.
                 startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             } else if (!DictationService.isActive) {
-                DictationService.start(this)
+                DictationService.start(this, intent?.extras) // extras are only honoured in debug builds
             }
         } else {
             DictationService.stop(this)

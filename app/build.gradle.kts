@@ -31,6 +31,11 @@ android {
         }
     }
 
+    buildFeatures {
+        // BuildConfig.DEBUG gates the silent test hooks (WAV input instead of the mic).
+        buildConfig = true
+    }
+
     androidResources {
         // Speech model files must stay uncompressed-friendly and must not be filtered out.
         ignoreAssetsPattern = "!.svn:!.git:!.ds_store:!*.scc:!CVS:!thumbs.db:!picasa.ini:!*~"

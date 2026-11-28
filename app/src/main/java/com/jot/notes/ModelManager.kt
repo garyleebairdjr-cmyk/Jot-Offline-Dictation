@@ -63,9 +63,31 @@ object ModelManager {
     }
 
     /** Loads the model, copying it out of the app's assets the first time. Slow: call off the main thread. */
+    /** Name of the installed model for transcript headers. */
+    fun name(ctx: Context): String {
+        override?.let { return File(it, "model-name.txt").takeIf(File::exists)?.readText()?.trim() ?: it.name }
+        val root = findRoot(installDir(ctx)) ?: return bundledName(ctx) ?: "none"
+        return File(root, "model-name.txt").takeIf(File::exists)?.readText()?.trim() ?: root.name
+    }
+
+    /** Debug builds only: a model folder to use instead of the installed one (for comparing models). */
+    @Volatile private var override: File? = null
+
+    @Synchronized
+    fun useOverride(dir: File?) {
+        if (dir?.absolutePath == override?.absolutePath) return
+        override = dir
+        cached?.close()
+        cached = null
+    }
+
     @Synchronized
     fun load(ctx: Context): Model {
         cached?.let { return it }
+        override?.let { o ->
+            val root = findRoot(o) ?: throw IOException("No Vosk model in $o")
+            return Model(root.absolutePath).also { cached = it }
+        }
         val dir = installDir(ctx)
         var root = findRoot(dir)
         if (root != null && bundledChanged(ctx, root)) root = null

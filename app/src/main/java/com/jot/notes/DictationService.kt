@@ -11,28 +11,31 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.media.AudioAttributes
 import android.os.Build
+import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import android.service.quicksettings.TileService
 import android.util.Log
-import org.json.JSONObject
 import org.vosk.Recognizer
-import org.vosk.android.RecognitionListener
-import org.vosk.android.SpeechService
+import java.io.File
 import java.util.concurrent.Executors
 
 /**
  * Listens through the microphone and writes everything recognised to text files.
  * Runs as a foreground service so it keeps going with the screen off or in a pocket.
  * Its notification is silent, minimal, and hidden from the lock screen.
+ *
+ * Threads: audio is read and recognised on [AudioLoop]'s threads; lines are built on the recognizer
+ * thread; all file writes happen in order on [io].
  */
-class DictationService : Service(), RecognitionListener {
+class DictationService : Service(), AudioLoop.Listener {
 
     companion object {
         private const val TAG = "Jot"
@@ -41,10 +44,21 @@ class DictationService : Service(), RecognitionListener {
         private const val CHANNEL = "jot_quiet"
         private const val NOTIFICATION_ID = 1
         private const val SAMPLE_RATE = 16000f
+        /** The recognizer ends an utterance after this much silence; [LineBuilder] decides line breaks. */
+        private const val UTTERANCE_END_SEC = 0.5f
+        private const val UTTERANCE_MAX_SEC = 20f
+
+        // Debug builds only: run the whole pipeline on a WAV file instead of the mic, for silent testing.
+        const val EXTRA_TEST_WAV = "test_wav"
+        const val EXTRA_TEST_FAST = "test_fast"
+        const val EXTRA_TEST_MODEL = "test_model"
+        const val EXTRA_TEST_PAUSE = "test_pause"
 
         /** Only call while the app is on screen. Android blocks the microphone for services started from the background. */
-        fun start(ctx: Context) {
-            ctx.startForegroundService(Intent(ctx, DictationService::class.java).setAction(ACTION_START))
+        fun start(ctx: Context, extras: Bundle? = null) {
+            val i = Intent(ctx, DictationService::class.java).setAction(ACTION_START)
+            if (BuildConfig.DEBUG && extras != null) i.putExtras(extras)
+            ctx.startForegroundService(i)
         }
 
         fun stop(ctx: Context) {
@@ -62,94 +76,135 @@ class DictationService : Service(), RecognitionListener {
     private val main = Handler(Looper.getMainLooper())
     private val io = Executors.newSingleThreadExecutor()
     private lateinit var prefs: Prefs
-    private lateinit var writer: NoteWriter
-    private var speech: SpeechService? = null
-    private var recognizer: Recognizer? = null
     private var wakeLock: PowerManager.WakeLock? = null
-    @Volatile private var running = false
-    /** Read once per session, so a session's files never mix punctuated and raw lines. */
+    /** Main thread only. */
+    private var running = false
+
+    // Session objects: created and closed on [io].
+    @Volatile private var loop: AudioLoop? = null
+    @Volatile private var recognizer: Recognizer? = null
+    @Volatile private var writer: NoteWriter? = null
+    @Volatile private var builder: LineBuilder? = null
     @Volatile private var punctuate = false
+    @Volatile private var audioSec = 0.0
+    private var loopStartedAt = 0L
 
     override fun onCreate() {
         super.onCreate()
         prefs = Prefs(this)
-        writer = NoteWriter(this, prefs)
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
-            ACTION_STOP -> stopListening()
-            else -> startListening()
+            ACTION_STOP -> shutdown(Live.State.IDLE)
+            else -> startListening(intent?.extras)
         }
         // If Android kills the service it must not restart on its own: it would have no microphone access.
         return START_NOT_STICKY
     }
 
-    private fun startListening() {
+    private fun startListening(extras: Bundle?) {
         goForeground()
         if (running) return
         running = true
-        punctuate = prefs.punctuate
-        Punctuator.reset()
         Live.setState(Live.State.LOADING)
         refreshTile()
         wakeLock = (getSystemService(POWER_SERVICE) as PowerManager)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "jot:listen")
             .apply { setReferenceCounted(false); acquire() }
 
-        val t0 = android.os.SystemClock.elapsedRealtime()
+        val test = if (BuildConfig.DEBUG) extras else null
+        val testWav = test?.getString(EXTRA_TEST_WAV)?.let(::File)
+        val fast = test?.getBoolean(EXTRA_TEST_FAST) == true
+        val pause = test?.getFloat(EXTRA_TEST_PAUSE, 0f)?.takeIf { it > 0f } ?: prefs.pauseSec
+        val t0 = SystemClock.elapsedRealtime()
+
         io.execute {
             try {
+                ModelManager.useOverride(test?.getString(EXTRA_TEST_MODEL)?.let(::File))
                 val model = ModelManager.load(this)
-                Log.i(TAG, "timing: model ready after ${android.os.SystemClock.elapsedRealtime() - t0} ms (${ModelManager.describe(this)})")
+                punctuate = prefs.punctuate
                 if (punctuate && !Punctuator.load(this)) Log.w(TAG, "punctuation model unavailable; using simple rules only")
-                val rec = Recognizer(model, SAMPLE_RATE)
-                val svc = SpeechService(rec, SAMPLE_RATE)
+                Log.i(TAG, "timing: models ready after ${SystemClock.elapsedRealtime() - t0} ms (${ModelManager.name(this)})")
+
+                val rec = Recognizer(model, SAMPLE_RATE).apply {
+                    setWords(true)
+                    setEndpointerDelays(5f, UTTERANCE_END_SEC, UTTERANCE_MAX_SEC)
+                }
+                val input = testWav?.let { WavInput(it, realtime = !fast) } ?: MicInput()
+                val lb = if (punctuate) {
+                    LineBuilder(Punctuator::addPunctuation, Tidy::tidy, pause.toDouble())
+                } else {
+                    // Plain mode: lines break on pauses only and nothing is filtered (there is no raw copy).
+                    LineBuilder({ it }, { s, _ -> s }, pause.toDouble(), strayConf = 0.0)
+                }
+                val modelLine = "speech model: ${ModelManager.name(this)} (Vosk)" +
+                    if (punctuate) "; punctuation: ${Punctuator.name(this) ?: "rules only"}" else ""
+                var l: AudioLoop? = null
+                val w = NoteWriter(
+                    this, prefs, withRaw = punctuate,
+                    describe = {
+                        listOf(
+                            modelLine,
+                            "audio: ${input.description}",
+                            "mic level at start of file: ${l?.meter?.snapshot() ?: "not measured yet"}",
+                            "lines: about one sentence each (10 s at most) as [HH:mm:ss] text; " +
+                                "a pause over $pause s starts a new line" +
+                                if (punctuate) "; stray single words dropped (kept in .raw.txt)" else "",
+                        )
+                    },
+                    summarize = {
+                        listOfNotNull(
+                            "mic level for the session: ${l?.meter?.snapshot() ?: "none"}",
+                            l?.let { "recognizer lag: max ${"%.1f".format(it.maxLagSec)} s; audio dropped: ${"%.1f".format(it.droppedSec)} s" },
+                            if (punctuate) "stray words left out of this file: ${builder?.strays ?: 0}" else null,
+                        )
+                    },
+                )
+                recognizer = rec
+                builder = lb
+                writer = w
+                audioSec = 0.0
+                loopStartedAt = SystemClock.elapsedRealtime()
+                l = AudioLoop(input, rec, this, wantPartials = { prefs.showLiveText })
+                loop = l
+                Log.i(TAG, "timing: listening after ${SystemClock.elapsedRealtime() - t0} ms; input ${input.description}; pause $pause s")
                 main.post {
-                    if (!running) { svc.shutdown(); rec.close(); return@post }
-                    recognizer = rec
-                    speech = svc
-                    svc.startListening(this)
+                    if (!running) return@post // stopped while loading; shutdown() cleans up
                     Live.setState(Live.State.LISTENING)
                     refreshTile()
-                    Log.i(TAG, "timing: listening after ${android.os.SystemClock.elapsedRealtime() - t0} ms")
                     buzz("start", longArrayOf(0, 40))
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "start", e)
-                main.post { fail(e.message ?: "Could not start") }
+                main.post { shutdown(Live.State.ERROR, e.message ?: "Could not start") }
             }
         }
     }
 
-    private fun stopListening() {
-        val wasListening = speech != null
+    /** Stops listening, writes the last words, closes files. Safe to call from any thread, more than once. */
+    private fun shutdown(state: Live.State, err: String? = null) {
+        if (Looper.myLooper() != Looper.getMainLooper()) { main.post { shutdown(state, err) }; return }
+        if (!running) return
         running = false
-        // stop() joins the audio thread; its last words are then posted to the main thread,
-        // so close files only after that post has run.
-        speech?.stop()
-        speech?.shutdown()
-        speech = null
-        main.post {
-            recognizer?.close()
-            recognizer = null
-            io.execute { writer.close() }
-            if (wasListening) buzz("stop", longArrayOf(0, 40, 90, 40))
-            finish(Live.State.IDLE)
+        val wasListening = Live.state == Live.State.LISTENING
+        io.execute {
+            // Waits for the recognizer to finish what is queued; its last results are queued on io behind us.
+            try { loop?.stop() } catch (e: Exception) { Log.w(TAG, "stop", e) }
+            io.execute {
+                builder?.flush()?.forEach(::writeLine)
+                writer?.close()
+                recognizer?.close()
+                loop = null; recognizer = null; writer = null; builder = null
+                main.post {
+                    if (state == Live.State.ERROR) buzz("error", longArrayOf(0, 200))
+                    else if (wasListening) buzz("stop", longArrayOf(0, 40, 90, 40))
+                    finish(state, err)
+                }
+            }
         }
-    }
-
-    private fun fail(msg: String) {
-        running = false
-        speech?.shutdown()
-        speech = null
-        recognizer?.close()
-        recognizer = null
-        io.execute { writer.close() }
-        buzz("error", longArrayOf(0, 200))
-        finish(Live.State.ERROR, msg)
     }
 
     private fun finish(state: Live.State, err: String? = null) {
@@ -163,52 +218,83 @@ class DictationService : Service(), RecognitionListener {
 
     override fun onDestroy() {
         if (running) {
+            // Killed by the system: save what we can.
             running = false
-            speech?.shutdown()
-            recognizer?.close()
+            val l = loop
+            io.execute {
+                try {
+                    l?.stop()
+                    builder?.flush()?.forEach(::writeLine)
+                    writer?.close()
+                    recognizer?.close()
+                } catch (_: Exception) {}
+            }
             Live.setState(Live.State.IDLE)
             refreshTile()
         }
         wakeLock?.takeIf { it.isHeld }?.release()
-        io.execute { writer.close() }
         io.shutdown()
         super.onDestroy()
     }
 
-    // --- Recognition callbacks (main thread) ---
+    // --- AudioLoop callbacks (recognizer thread) ---
 
-    override fun onPartialResult(hypothesis: String?) {
-        if (!prefs.showLiveText) return
-        val p = hypothesis?.let { JSONObject(it).optString("partial") }.orEmpty()
-        if (p != Live.partial) Live.setPartial(p)
-    }
-
-    override fun onResult(hypothesis: String?) = save(hypothesis)
-
-    override fun onFinalResult(hypothesis: String?) = save(hypothesis)
-
-    private fun save(hypothesis: String?) {
-        val text = hypothesis?.let { JSONObject(it).optString("text") }?.trim().orEmpty()
-        if (text.isEmpty()) return
-        val tidy = punctuate
+    override fun onResult(json: String) {
+        val words = parseWords(json)
+        if (words.isEmpty()) return
+        val lb = builder ?: return
+        val raw = words.joinToString(" ") { it.text }
+        if (BuildConfig.DEBUG) Log.d(TAG, "utterance ${"%.2f".format(words.first().start)}-${"%.2f".format(words.last().end)} s (audio at ${"%.2f".format(audioSec)}): $raw")
+        if (lb.isStray(words) && punctuate) {
+            Log.i(TAG, "stray word left out of clean file: ${words[0].text} (conf ${"%.2f".format(words[0].conf)})")
+        }
+        val lines = lb.add(words)
+        val at = atMs(words.first().start)
         io.execute {
             try {
-                val line = if (tidy) Punctuator.format(text) else text
-                writer.append(line, raw = if (tidy) text else null)
-                Live.lineSaved(line, writer.fileName)
+                writer?.raw(at, raw)
+                lines.forEach(::writeLine)
             } catch (e: Exception) {
                 Log.e(TAG, "write", e)
-                main.post { fail("Could not save: ${e.message}") }
+                shutdown(Live.State.ERROR, "Could not save: ${e.message}")
             }
         }
     }
 
-    override fun onError(exception: Exception?) {
-        Log.e(TAG, "recognizer", exception)
-        fail(exception?.message ?: "Microphone error")
+    override fun onAudioTime(sec: Double) {
+        audioSec = sec
+        val l = loop
+        val lines = builder?.tick(sec) { l?.speaking() == true }.orEmpty()
+        if (lines.isNotEmpty()) {
+            if (BuildConfig.DEBUG) Log.d(TAG, "pause flush at ${"%.2f".format(sec)} s: ${lines.map { it.text }}")
+            io.execute { lines.forEach(::writeLine) }
+        }
     }
 
-    override fun onTimeout() = stopListening()
+    override fun onPartial(text: String) {
+        if (text != Live.partial) Live.setPartial(text)
+    }
+
+    override fun onError(e: Exception) {
+        Log.e(TAG, "audio", e)
+        shutdown(Live.State.ERROR, e.message ?: "Microphone error")
+    }
+
+    override fun onInputEnded() {
+        val took = (SystemClock.elapsedRealtime() - loopStartedAt) / 1000.0
+        Log.i(TAG, "bench: ${"%.1f".format(audioSec)} s of audio processed in ${"%.1f".format(took)} s " +
+            "(real-time factor ${"%.2f".format(took / audioSec)}), max lag ${"%.1f".format(loop?.maxLagSec ?: 0.0)} s")
+        shutdown(Live.State.IDLE)
+    }
+
+    /** Runs on [io]. */
+    private fun writeLine(line: Line) {
+        val w = writer ?: return
+        w.line(atMs(line.start), line.text)
+        Live.lineSaved(line.text, w.fileName)
+    }
+
+    private fun atMs(sec: Double) = (loop?.startedAtMs ?: System.currentTimeMillis()) + (sec * 1000).toLong()
 
     // --- Discreet feedback ---
 

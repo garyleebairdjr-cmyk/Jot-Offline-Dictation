@@ -9,7 +9,6 @@ import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.provider.DocumentsContract
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
@@ -40,6 +39,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var folderLabel: TextView
     private lateinit var modelLabel: TextView
     private lateinit var rolloverBtn: Button
+    private lateinit var pauseBtn: Button
 
     private val fg = Color.parseColor("#C9D3DD")
     private val dim = Color.parseColor("#6E7781")
@@ -57,7 +57,7 @@ class MainActivity : ComponentActivity() {
                 uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
             )
             prefs.folderUri = uri
-            renderSettings()
+            setTarget(Storage.Target.PICKED)
         }
     }
 
@@ -76,6 +76,7 @@ class MainActivity : ComponentActivity() {
         Live.addListener(stateListener)
         render()
         renderSettings()
+        if (prefs.target == null) askWhereToSave(firstRun = true)
     }
 
     override fun onStop() {
@@ -119,6 +120,50 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** One-time setup question (and the "Save folder" button). */
+    private fun askWhereToSave(firstRun: Boolean) {
+        val options = arrayOf(
+            "Documents/Jot (recommended)\nKept if Jot is uninstalled; sync tools can find it",
+            "Choose another folder…",
+            "App folder only\nDeleted if Jot is uninstalled",
+        )
+        android.app.AlertDialog.Builder(this)
+            .setTitle(if (firstRun) "Where should notes be saved?" else "Save notes to")
+            .setItems(options) { _, which ->
+                when (which) {
+                    0 -> setTarget(Storage.Target.DOCUMENTS)
+                    1 -> pickFolder.launch(null)
+                    else -> setTarget(Storage.Target.APP)
+                }
+            }
+            .setOnCancelListener { if (prefs.target == null) setTarget(Storage.Target.DOCUMENTS) }
+            .show()
+    }
+
+    /** Saves the choice, then moves any notes still in the app folder there (verified before deleting). */
+    private fun setTarget(t: Storage.Target) {
+        prefs.target = t
+        renderSettings()
+        if (t == Storage.Target.APP) return
+        if (DictationService.isActive) { toast("Older notes will move after you stop"); return }
+        thread {
+            val m = Storage.migrateAppFolder(this, prefs)
+            runOnUiThread {
+                when {
+                    m.failed.isNotEmpty() -> toast("Moved ${m.copied} notes; ${m.failed.size} stay in the app folder")
+                    m.copied > 0 -> toast("Moved ${m.copied} older notes")
+                }
+            }
+        }
+    }
+
+    private fun cyclePause() {
+        val options = Prefs.PAUSE_OPTIONS
+        val i = options.indexOf(prefs.pauseSec)
+        prefs.pauseSec = options[(i + 1) % options.size]
+        renderSettings()
+    }
+
     private fun cycleRollover() {
         val options = listOf(15, 30, 60, 120, 0)
         val i = options.indexOf(prefs.rolloverMinutes)
@@ -150,16 +195,11 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun renderSettings() {
-        folderLabel.text = prefs.folderUri?.let(::folderName) ?: "App folder: ${NoteWriter.appFolder(this).absolutePath}"
+        folderLabel.text = "Saving to: " + Storage.describe(this, prefs)
+        pauseBtn.text = "New line after a pause of: ${prefs.pauseSec} s" +
+            if (prefs.pauseSec == Prefs.DEFAULT_PAUSE) " (default)" else ""
         modelLabel.text = "Speech model: ${ModelManager.describe(this)}"
         rolloverBtn.text = "New file every: " + if (prefs.rolloverMinutes == 0) "session" else "${prefs.rolloverMinutes} min"
-    }
-
-    private fun folderName(uri: Uri): String = try {
-        // "primary:Documents/Jot" -> "Documents/Jot"
-        "Folder: " + DocumentsContract.getTreeDocumentId(uri).substringAfter(':').ifEmpty { "/" }
-    } catch (e: Exception) {
-        "Folder: $uri"
     }
 
     // --- Layout (built in code to keep the app tiny) ---
@@ -193,12 +233,14 @@ class MainActivity : ComponentActivity() {
         col.addView(switch("Buzz on start / stop", prefs.haptics) { prefs.haptics = it })
         col.addView(switch("Add punctuation and capitals (raw copy kept in .raw.txt)", prefs.punctuate) { prefs.punctuate = it })
 
+        pauseBtn = flatButton("") { cyclePause() }
+        col.addView(pauseBtn)
         rolloverBtn = flatButton("") { cycleRollover() }
         col.addView(rolloverBtn)
 
         folderLabel = text(13f, dim).apply { setPadding(0, dp(12), 0, 0) }
         col.addView(folderLabel)
-        col.addView(flatButton("Choose save folder") { pickFolder.launch(null) })
+        col.addView(flatButton("Choose save folder") { askWhereToSave(firstRun = false) })
 
         modelLabel = text(13f, dim).apply { setPadding(0, dp(12), 0, 0) }
         col.addView(modelLabel)

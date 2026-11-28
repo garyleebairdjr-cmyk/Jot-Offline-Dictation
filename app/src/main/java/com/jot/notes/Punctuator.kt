@@ -9,9 +9,9 @@ import com.k2fsa.sherpa.onnx.OnlinePunctuationModelConfig
 /**
  * Adds punctuation and capital letters to each recognised utterance, entirely on the phone.
  *
- * A small English model (sherpa-onnx CNN-BiLSTM, ~7.5 MB, bundled in assets/punct) does the real work;
- * [Tidy] then cleans up what it leaves behind. If the model is missing or fails to load, [Tidy] alone
- * still capitalises sentences and "I" and ends each line with a full stop or question mark.
+ * A small English model (sherpa-onnx CNN-BiLSTM, ~7.5 MB, bundled in assets/punct) adds punctuation;
+ * [LineBuilder] uses its sentence ends to break lines and [Tidy] cleans up each line. Without the model,
+ * [Tidy] alone still capitalises sentences and "I" and ends each line with a full stop or question mark.
  */
 object Punctuator {
     private const val DIR = "punct"
@@ -20,13 +20,14 @@ object Punctuator {
 
     @Volatile private var model: OnlinePunctuation? = null
 
-    /** True when the previous line was cut off mid-sentence, so the next one continues it. */
-    @Volatile private var openEnded = false
-
-    /** Call at the start of each session. */
-    fun reset() { openEnded = false }
-
     fun isBundled(ctx: Context) = ctx.assets.list(DIR)?.contains("model.int8.onnx") == true
+
+    /** Model name for transcript headers, or null when no model is bundled. */
+    fun name(ctx: Context): String? = try {
+        ctx.assets.open("$DIR/model-name.txt").bufferedReader().use { it.readText().trim() }
+    } catch (e: Exception) {
+        if (isBundled(ctx)) "bundled" else null
+    }
 
     /** Loads the model once per process. Slow-ish (a few hundred ms): call off the main thread. */
     @Synchronized
@@ -47,15 +48,16 @@ object Punctuator {
         }
     }
 
-    /** Punctuated, capitalised version of [raw]. Never throws; falls back to [Tidy] alone. */
-    fun format(raw: String): String {
-        val withModel = model?.let {
-            try { it.addPunctuation(raw) } catch (t: Throwable) { Log.e("Jot", "punctuate", t); null }
-        }
-        val out = Tidy.tidy(withModel ?: raw, continuesPrevious = openEnded)
-        openEnded = Tidy.endsOpen(out)
-        return out
-    }
+    /** True once [load] succeeded. */
+    val ready get() = model != null
+
+    /**
+     * Punctuation and capitals from the model, one output token per input word. Returns [raw] unchanged
+     * if the model isn't loaded or fails, so callers can always split the result on spaces.
+     */
+    fun addPunctuation(raw: String): String = model?.let {
+        try { it.addPunctuation(raw) } catch (t: Throwable) { Log.e("Jot", "punctuate", t); null }
+    } ?: raw
 }
 
 /** Plain-Kotlin clean-up rules for punctuated text. No Android dependencies, so they are unit-tested. */
@@ -66,6 +68,15 @@ object Tidy {
         "should", "shall", "may", "might", "have", "has", "had",
         "isn't", "aren't", "wasn't", "weren't", "don't", "doesn't", "didn't", "can't", "couldn't",
         "won't", "wouldn't", "shouldn't", "haven't", "hasn't",
+    )
+    /**
+     * Auxiliary verbs that, first in a sentence, make it a question ("Can someone book the room").
+     * Question words such as "what" or "how" are left out: they often start statements ("What I mean is").
+     */
+    private val AUX_QUESTION_STARTERS = setOf(
+        "is", "are", "am", "was", "were", "do", "does", "did", "can", "could", "will", "would",
+        "should", "shall", "have", "has", "isn't", "aren't", "wasn't", "weren't", "don't", "doesn't",
+        "didn't", "can't", "couldn't", "won't", "wouldn't", "shouldn't", "haven't", "hasn't",
     )
     private val I_FORMS = setOf("i", "i'm", "i'll", "i've", "i'd")
 
@@ -120,6 +131,7 @@ object Tidy {
         s = tokens.joinToString(" ")
         if (lastWord(s) in DANGLING) return s.trimEnd(*",.;:".toCharArray()) // cut off: leave it open
         if (s.last() !in END) s += if (lastSentenceFirstWord in QUESTION_STARTERS) "?" else "."
+        else if (s.last() == '.' && lastSentenceFirstWord in AUX_QUESTION_STARTERS) s = s.dropLast(1) + "?"
         return s
     }
 }
